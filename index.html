@@ -836,6 +836,22 @@
     pct:   { bg: "transparent",             cor: "#7A8598", peso: 400, pad: "pl-3",  fs: 11 }
   };
 
+  /* Coluna de rotulos congelada nas tabelas mensais (pedido de Alex,    */
+  /* 04/12/2026): ao rolar para a direita, os meses passam por baixo dela,*/
+  /* como "congelar paineis" no Excel. Fundo sempre opaco: a cor da linha */
+  /* (as vezes translucida, rgba) vai por cima do branco da tabela, senao */
+  /* os numeros que rolam aparecem por tras. A sombra a direita marca     */
+  /* onde os meses comecam a passar. Borda comum nao serve: em tabela com */
+  /* border-collapse ela nao acompanha a celula fixa.                     */
+  var LARGURA_COLUNA_FIXA = 300, LARGURA_COLUNA_FIXA_CELULAR = 260;
+  function estiloColunaFixa(fundo, camada) {
+    return {
+      position: "sticky", left: 0, zIndex: camada || 1,
+      background: fundo && fundo !== "transparent" ? "linear-gradient(" + fundo + "," + fundo + ")," + COR.surface : COR.surface,
+      boxShadow: "inset -1px 0 0 " + COR.line + ", 6px 0 6px -6px rgba(27,34,48,0.28)"
+    };
+  }
+
   /* Uma linha da tabela mensal. Clicavel quando recebe aoAbrir. */
   function LinhaTabela(props) {
     var estilo = ESTILO_LINHA[props.nivel || "item"];
@@ -857,25 +873,29 @@
       fontVariantNumeric: "tabular-nums"
     };
 
+    var fundoLinha = hover && clicavel ? "rgba(138,106,22,0.07)" : estilo.bg;
+    /* O nome usa a largura toda da coluna fixa; so abre espaco para o    */
+    /* "ver lancamentos" no hover e para o sufixo ("inativa"), e o resto   */
+    /* sai com reticencias, com o nome completo no title.                  */
+    var reservaRotulo = (clicavel && hover ? 96 : 0) + (props.sufixo ? 56 : 0);
     var celulaRotulo = h("td", {
-      className: estilo.pad + " py-1 whitespace-nowrap overflow-hidden",
-      style: { color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs },
+      className: estilo.pad + " pr-2 py-1 whitespace-nowrap overflow-hidden",
+      style: Object.assign({ color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs }, estiloColunaFixa(fundoLinha)),
       onClick: clicavel ? function () { props.aoAbrir(null); } : undefined,
       title: clicavel ? "Abrir os lançamentos desta linha" : undefined
     },
       h("span", {
         className: "inline-block align-middle truncate",
-        style: { maxWidth: "72%" },
+        style: { maxWidth: reservaRotulo ? "calc(100% - " + reservaRotulo + "px)" : "100%" },
         title: props.label
       }, props.label),
       props.sufixo,
-      h("span", {
+      clicavel && hover && h("span", {
         className: "align-middle",
         style: {
           color: COR.brass,
           fontSize: 10,
-          marginLeft: 6,
-          opacity: clicavel && hover ? 1 : 0
+          marginLeft: 6
         }
       }, "ver lançamentos")
     );
@@ -911,7 +931,7 @@
       onMouseEnter: function () { setHover(true); },
       onMouseLeave: function () { setHover(false); },
       style: {
-        background: hover && clicavel ? "rgba(138,106,22,0.07)" : estilo.bg,
+        background: fundoLinha,
         cursor: clicavel ? "pointer" : "default"
       }
     }, celulaRotulo, celulasMes, celulaAcumulado);
@@ -1008,7 +1028,7 @@
     var estiloTh = { fontSize: 10, letterSpacing: "0.12em", color: COR.dim };
     return h("thead", null,
       h("tr", { style: { background: COR.ink } },
-        h("th", { className: "pl-3 py-2 text-left uppercase", style: estiloTh }, "Linha"),
+        h("th", { className: "pl-3 py-2 text-left uppercase", style: Object.assign({}, estiloTh, estiloColunaFixa(COR.ink, 3)) }, "Linha"),
         props.meses.map(function (mes) {
           return h("th", {
             key: mes,
@@ -6894,9 +6914,10 @@
       };
     }
 
-    var LARGURA_PRIMEIRA_COLUNA = 34;
-    var larguraColunaMes = (100 - LARGURA_PRIMEIRA_COLUNA) / (meses.length + 1);
-    var larguraMinimaTabela = 380 + (meses.length + 1) * 100;
+    /* Coluna de rotulos fixa em px (congelada ao rolar); meses e        */
+    /* Acumulado dividem o resto, com no minimo 100 px cada.             */
+    var larguraColunaFixa = celular ? LARGURA_COLUNA_FIXA_CELULAR : LARGURA_COLUNA_FIXA;
+    var larguraMinimaTabela = larguraColunaFixa + (meses.length + 1) * 100;
 
     /* Moldura padrao das tabelas mensais. */
     function Tabela(props) {
@@ -6913,11 +6934,11 @@
           }
         },
           h("colgroup", null,
-            h("col", { style: { width: LARGURA_PRIMEIRA_COLUNA + "%" } }),
+            h("col", { style: { width: larguraColunaFixa } }),
             meses.map(function (mes) {
-              return h("col", { key: mes, style: { width: larguraColunaMes + "%" } });
+              return h("col", { key: mes });
             }),
-            h("col", { style: { width: larguraColunaMes + "%" } })
+            h("col", null)
           ),
           h(CabecalhoMeses, { meses: meses }),
           h("tbody", null, props.children)
@@ -7095,16 +7116,16 @@
         h("div", { className: "mb-2", style: { fontSize: 11, color: COR.faint } },
           "Total do período selecionado no topo (" + (meses.length ? rotuloMes(meses[0]) + " a " + rotuloMes(meses[meses.length - 1]) : "sem mês") + "). Clique num valor para ver os lançamentos daquela vertical."),
         h("div", { className: "overflow-x-auto rounded", style: { border: "1px solid " + COR.line, background: COR.surface } },
-          h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 640, tableLayout: "fixed" } },
-            h("colgroup", null, h("col", { style: { width: "46%" } }), ordem.map(function (v) { return h("col", { key: v, style: { width: "18%" } }); })),
+          h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: larguraColunaFixa + 3 * 120, tableLayout: "fixed" } },
+            h("colgroup", null, h("col", { style: { width: larguraColunaFixa } }), ordem.map(function (v) { return h("col", { key: v }); })),
             h("thead", null, h("tr", null,
-              h("th", { style: Object.assign({}, cab, { textAlign: "left" }) }, "Linha"),
+              h("th", { style: Object.assign({}, cab, { textAlign: "left" }, estiloColunaFixa(COR.ink, 3)) }, "Linha"),
               ordem.map(function (v) { return h("th", { key: v, style: Object.assign({}, cab, v === "cons" ? { color: COR.brass, borderLeft: "1px solid " + COR.line } : {}) }, NOME_VERTICAL[v]); }))),
             h("tbody", null, rows.map(function (r) {
               if (r.ocultavel && !mostrarZeradas && !ordem.some(function (v) { return temValor(r.serie(dv[v])); })) return null;
               var estilo = ESTILO_LINHA[r.nivel];
               return h("tr", { key: r.key, style: { background: estilo.bg } },
-                h("td", { className: estilo.pad + " py-1 whitespace-nowrap overflow-hidden", style: { color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs, textOverflow: "ellipsis" }, title: r.label },
+                h("td", { className: estilo.pad + " pr-2 py-1 whitespace-nowrap overflow-hidden", style: Object.assign({ color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs, textOverflow: "ellipsis" }, estiloColunaFixa(estilo.bg)), title: r.label },
                   r.label, r.inativa ? h("span", { style: { fontSize: 10, color: COR.faint } }, "  inativa") : null),
                 ordem.map(function (v) {
                   var valor = totalPeriodo(r, dv[v]);
@@ -7645,16 +7666,16 @@
         h("div", { className: "mb-2", style: { fontSize: 11, color: COR.faint } },
           "Total do período selecionado no topo (" + (meses.length ? rotuloMes(meses[0]) + " a " + rotuloMes(meses[meses.length - 1]) : "sem mês") + "). Movimentos fora da operação (mútuos, dividendos, adiantamentos, aplicações e transferências) são do corporativo, com ou sem centro de custo. Eles (1.11, 2.16, 2.17, 2.18, 0.x) e o não classificado ficam em QUORUM (Corporativo). Clique num valor para ver os lançamentos."),
         h("div", { className: "overflow-x-auto rounded", style: { border: "1px solid " + COR.line, background: COR.surface } },
-          h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760, tableLayout: "fixed" } },
-            h("colgroup", null, h("col", { style: { width: "36%" } }), ordem.map(function (v) { return h("col", { key: v, style: { width: "16%" } }); })),
+          h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: larguraColunaFixa + 4 * 120, tableLayout: "fixed" } },
+            h("colgroup", null, h("col", { style: { width: larguraColunaFixa } }), ordem.map(function (v) { return h("col", { key: v }); })),
             h("thead", null, h("tr", null,
-              h("th", { style: Object.assign({}, cab, { textAlign: "left" }) }, "Linha"),
+              h("th", { style: Object.assign({}, cab, { textAlign: "left" }, estiloColunaFixa(COR.ink, 3)) }, "Linha"),
               ordem.map(function (v) { return h("th", { key: v, style: Object.assign({}, cab, v === "cons" ? { color: COR.brass, borderLeft: "1px solid " + COR.line } : {}) }, NOME_VERTICAL[v]); }))),
             h("tbody", null, rows.map(function (r) {
               if (r.ocultavel && !mostrarZeradas && !ordem.some(function (v) { return temValor(r.serie(dv[v])); })) return null;
               var estilo = ESTILO_LINHA[r.nivel];
               return h("tr", { key: r.key, style: { background: estilo.bg } },
-                h("td", { className: estilo.pad + " py-1 whitespace-nowrap overflow-hidden", style: { color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs, textOverflow: "ellipsis" }, title: r.label },
+                h("td", { className: estilo.pad + " pr-2 py-1 whitespace-nowrap overflow-hidden", style: Object.assign({ color: estilo.cor, fontWeight: estilo.peso, fontSize: estilo.fs, textOverflow: "ellipsis" }, estiloColunaFixa(estilo.bg)), title: r.label },
                   r.label, r.inativa ? h("span", { style: { fontSize: 10, color: COR.faint } }, "  inativa") : null),
                 ordem.map(function (v) {
                   var valor = soma(r.serie(dv[v]));
@@ -11597,7 +11618,7 @@
           ),
           h("thead", null,
             !anual && h("tr", { style: { background: COR.bg } },
-              h("th", { style: { position: "sticky", left: 0, background: COR.bg, zIndex: 2 } }),
+              h("th", { style: estiloColunaFixa(COR.bg, 3) }),
               colunas.map(function (c) {
                 var r = proj.tipos[c] === "R";
                 return h("th", { key: c, className: "px-2 pt-1.5 text-right",
@@ -11606,7 +11627,7 @@
               h("th", null)
             ),
             h("tr", { style: { background: COR.ink } },
-              h("th", { className: "pl-3 py-2 text-left uppercase", style: { fontSize: 10, letterSpacing: "0.1em", color: COR.dim, position: "sticky", left: 0, background: COR.ink, zIndex: 2 } }, "Linha"),
+              h("th", { className: "pl-3 py-2 text-left uppercase", style: Object.assign({ fontSize: 10, letterSpacing: "0.1em", color: COR.dim }, estiloColunaFixa(COR.ink, 3)) }, "Linha"),
               colunas.map(function (c) {
                 return h("th", { key: c, className: "px-2 py-2 text-right uppercase whitespace-nowrap", style: { fontSize: 9.5, color: COR.dim } },
                   anual ? "Ano " + (c + 1) + " · " + BP_MESES[c * 12].slice(2, 4) + "/" + BP_MESES[c * 12 + 11].slice(2, 4) : rotuloMes(BP_MESES[c]));
@@ -11623,8 +11644,7 @@
                   /* Celula congelada da coluna de rotulo: precisa ficar opaca mesmo   */
                   /* quando e.bg e translucido (rgba), senao o texto e o numero das     */
                   /* colunas que rolam por baixo aparecem por tras dela.                 */
-                  position: "sticky", left: 0, zIndex: 1,
-                  background: e.bg === "transparent" ? COR.surface : "linear-gradient(" + e.bg + "," + e.bg + ")," + COR.surface }, st),
+                  }, estiloColunaFixa(e.bg), st),
                   title: l[1] + (l[2] ? " · " + l[2] : "") + " · linha " + bpLinhaPlanilha(n) + " da planilha" },
                   l[2] && e.pad > 12 && !BP_DRIVERS[n] ? h("span", { style: { color: COR.faint, fontWeight: 400, marginRight: 6, fontSize: 10 } }, l[2]) : null,
                   l[1]),
